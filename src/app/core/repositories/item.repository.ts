@@ -1,36 +1,20 @@
 import { inject, Injectable } from '@angular/core';
 import { DatabaseService } from '@core/services/database.service';
-import { Item, ItemInventory } from '@core/models/item.model';
+import { ItemInventory } from '@core/models/item.model';
+
+const INVENTORY_ITEM_SELECT_SQL = `
+  SELECT
+    ii.item_id, ii.is_shiny, ii.quantity,
+    i.name, i.description, i.rarity, i.image_name, i.sell_price
+  FROM inventory ii
+  JOIN item i ON ii.item_id = i.id
+`;
 
 @Injectable({
   providedIn: 'root',
 })
 export class ItemRepository {
   private databaseService = inject(DatabaseService);
-
-  formatDBRowToItem(row: any): Item {
-    return {
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      rarity: row.rarity,
-      imageName: row.image_name,
-      sellPrice: row.sell_price,
-    };
-  }
-
-  formatDBRowToInventoryItem(row: any): ItemInventory {
-    return {
-      id: Number(row.item_id),
-      name: row.name,
-      description: row.description,
-      rarity: Number(row.rarity),
-      imageName: row.image_name,
-      sellPrice: Number(row.sell_price),
-      isShiny: row.is_shiny === 1,
-      quantity: Number(row.quantity),
-    };
-  }
 
   async addItemToInventory(
     itemId: number,
@@ -52,39 +36,18 @@ export class ItemRepository {
     offset: number = 0,
   ): Promise<ItemInventory[]> {
     return await this.databaseService.withConn(async (conn) => {
-      const res = await conn.query(
-        `
-        SELECT
-          ii.item_id, ii.is_shiny, ii.quantity,
-          i.name, i.description, i.rarity, i.image_name, i.sell_price
-        FROM inventory ii
-        JOIN item i ON ii.item_id = i.id
-        ORDER BY ii.id
-        LIMIT ? OFFSET ?
-      `,
-        [limit, offset],
-      );
-      const itemsRaw = res.values || [];
-
-      return itemsRaw.map((row) => this.formatDBRowToInventoryItem(row));
+      const res = await conn.query(`${INVENTORY_ITEM_SELECT_SQL} ORDER BY ii.id LIMIT ? OFFSET ?`, [
+        limit,
+        offset,
+      ]);
+      return (res.values || []).map((row) => this.formatDBRowToInventoryItem(row));
     });
   }
 
   async getAllInventoryItems(): Promise<ItemInventory[]> {
     return await this.databaseService.withConn(async (conn) => {
-      const res = await conn.query(
-        `
-        SELECT
-          ii.item_id, ii.is_shiny, ii.quantity,
-          i.name, i.description, i.rarity, i.image_name, i.sell_price
-        FROM inventory ii
-        JOIN item i ON ii.item_id = i.id
-        ORDER BY ii.id
-      `,
-      );
-      const itemsRaw = res.values || [];
-
-      return itemsRaw.map((row) => this.formatDBRowToInventoryItem(row));
+      const res = await conn.query(`${INVENTORY_ITEM_SELECT_SQL} ORDER BY ii.id`);
+      return (res.values || []).map((row) => this.formatDBRowToInventoryItem(row));
     });
   }
 
@@ -100,21 +63,17 @@ export class ItemRepository {
     });
   }
 
-  async getInventoryItemByIdAndShiny(itemId: number, isShiny: boolean) {
+  async getInventoryItemByIdAndShiny(
+    itemId: number,
+    isShiny: boolean,
+  ): Promise<ItemInventory | null> {
     return await this.databaseService.withConn(async (conn) => {
       const res = await conn.query(
-        `
-        SELECT
-          ii.item_id, ii.is_shiny, ii.quantity,
-          i.name, i.description, i.rarity, i.image_name, i.sell_price
-        FROM inventory ii
-        JOIN item i ON ii.item_id = i.id
-        WHERE ii.item_id = ? AND ii.is_shiny = ?
-      `,
+        `${INVENTORY_ITEM_SELECT_SQL} WHERE ii.item_id = ? AND ii.is_shiny = ?`,
         [itemId, isShiny ? 1 : 0],
       );
-      const itemsRaw = res.values || [];
-      return itemsRaw.length === 0 ? null : this.formatDBRowToInventoryItem(itemsRaw[0]);
+      const row = res.values?.[0];
+      return row ? this.formatDBRowToInventoryItem(row) : null;
     });
   }
 
@@ -122,15 +81,15 @@ export class ItemRepository {
     const set = [
       {
         statement:
-          'update inventory set quantity = quantity - 1 where item_id = ? and is_shiny = ?',
+          'UPDATE inventory SET quantity = quantity - 1 WHERE item_id = ? AND is_shiny = ?',
         values: [itemId, isShiny ? 1 : 0],
       },
       {
-        statement: 'insert into sales (item_id, coins_earned, created_at) values (?, ?, ?)',
+        statement: 'INSERT INTO sales (item_id, coins_earned, created_at) VALUES (?, ?, ?)',
         values: [itemId, sellPrice, new Date().toISOString()],
       },
       {
-        statement: 'update player_state set coins = coins + ?',
+        statement: 'UPDATE player_state SET coins = coins + ?',
         values: [sellPrice],
       },
     ];
@@ -141,8 +100,8 @@ export class ItemRepository {
   }
 
   /**
-   * Selecciona aleatoriamente un item_id de la tabla `item` filtrando por rarity.
-   * Devuelve null si no hay coincidencias.
+   * Selecciona aleatoriamente un `item_id` de la tabla `item` filtrando por `rarity`.
+   * Devuelve `null` si no hay coincidencias.
    */
   async getRandomItemIdByRarity(rarity: number): Promise<number | null> {
     return await this.databaseService.withConn(async (conn) => {
@@ -150,9 +109,21 @@ export class ItemRepository {
         `SELECT id FROM item WHERE rarity = ? ORDER BY RANDOM() LIMIT 1`,
         [rarity],
       );
-      const values = res.values || [];
-      if (!values.length) return null;
-      return Number(values[0].id);
+      const row = res.values?.[0];
+      return row ? Number(row.id) : null;
     });
+  }
+
+  private formatDBRowToInventoryItem(row: any): ItemInventory {
+    return {
+      id: Number(row.item_id),
+      name: row.name,
+      description: row.description,
+      rarity: Number(row.rarity),
+      imageName: row.image_name,
+      sellPrice: Number(row.sell_price),
+      isShiny: row.is_shiny === 1,
+      quantity: Number(row.quantity),
+    };
   }
 }

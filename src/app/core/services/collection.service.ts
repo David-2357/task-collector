@@ -1,8 +1,13 @@
 import { inject, Injectable } from '@angular/core';
+import { Collection, EligibleCollection } from '@core/models/collection.model';
 import { CollectionRepository } from '@core/repositories/collection.repository';
-import { Collection } from '@core/models/collection.model';
 
-@Injectable()
+/**
+ * Servicio de dominio compartido para consultar colecciones y gestionar depósitos/devoluciones de ítems.
+ */
+@Injectable({
+  providedIn: 'root',
+})
 export class CollectionService {
   private collectionRepository = inject(CollectionRepository);
 
@@ -18,6 +23,13 @@ export class CollectionService {
 
   async getCollectionById(id: number): Promise<Collection | null> {
     return this.collectionRepository.getCollectionById(id);
+  }
+
+  async getEligibleCollectionsForItem(
+    itemId: number,
+    isShiny: boolean,
+  ): Promise<EligibleCollection[]> {
+    return this.collectionRepository.getEligibleCollectionsForItem(itemId, isShiny);
   }
 
   async returnItemToInventory(

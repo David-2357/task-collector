@@ -14,6 +14,7 @@ import { BoardComponent } from '@shared/components/board/board.component';
 import { ButtonComponent } from '@shared/components/button/button.component';
 import { AudioService } from '@core/services/audio.service';
 import { blockBodyScroll, unblockBodyScroll } from '@core/utils/modal-scroll.util';
+import { safeDismissModal } from '@core/utils/ionic-modal.util';
 import { App } from '@capacitor/app';
 
 /**
@@ -103,6 +104,6 @@ export class SettingsModalComponent implements OnChanges, OnDestroy {
 
   /** Cierra el modal programáticamente. */
   close() {
-    this.modal.dismiss();
+    void safeDismissModal(this.modal, { onFallback: () => this.closed.emit() });
   }
 }

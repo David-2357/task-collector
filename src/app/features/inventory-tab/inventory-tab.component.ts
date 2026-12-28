@@ -3,11 +3,10 @@ import { IonContent, ViewWillEnter } from '@ionic/angular/standalone';
 import { TitleSignComponent } from '@shared/components/title-sign/title-sign.component';
 import { ShelfComponent } from '@features/inventory-tab/components/shelf/shelf.component';
 import { ItemInventory } from '@core/models/item.model';
-import { ItemService } from '@features/inventory-tab/services/item.service';
+import { ItemService } from '@core/services/item.service';
 import { InventoryItemModalComponent } from '@features/inventory-tab/components/inventory-item-modal/inventory-item-modal.component';
 import { GemCounterComponent } from '@shared/components/gem-counter/gem-counter.component';
 import { PlayerStateService } from '@core/services/player-state.service';
-import { CollectionService } from '@features/inventory-tab/services/collection.service';
 import { LoadingService } from '@core/services/loading.service';
 import { ErrorService } from '@core/services/error.service';
 
@@ -15,7 +14,6 @@ import { ErrorService } from '@core/services/error.service';
   selector: 'app-inventory-tab',
   templateUrl: 'inventory-tab.component.html',
   styleUrls: ['inventory-tab.component.scss'],
-  providers: [ItemService, CollectionService],
   imports: [
     IonContent,
     TitleSignComponent,

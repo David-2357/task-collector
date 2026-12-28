@@ -3,6 +3,7 @@ import { IonModal } from '@ionic/angular/standalone';
 import { BoardComponent } from '@shared/components/board/board.component';
 import { ButtonComponent } from '@shared/components/button/button.component';
 import { Collection } from '@core/models/collection.model';
+import { safeDismissModal } from '@core/utils/ionic-modal.util';
 
 @Component({
   selector: 'app-shop-buy-modal',
@@ -40,6 +41,6 @@ export class ShopBuyModalComponent {
   }
 
   closeModal() {
-    this.modal.dismiss();
+    void safeDismissModal(this.modal, { onFallback: () => this.dismissed.emit() });
   }
 }

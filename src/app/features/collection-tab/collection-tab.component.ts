@@ -4,7 +4,7 @@ import { TitleSignComponent } from '@shared/components/title-sign/title-sign.com
 import { CollectionCardComponent } from '@features/collection-tab/components/collection-card/collection-card.component';
 import { CollectionItemClickEvent } from '@features/collection-tab/interfaces/collection.interface';
 import { CollectionItemModalComponent } from '@features/collection-tab/components/collection-item-modal/collection-item-modal.component';
-import { CollectionService } from '@features/collection-tab/services/collection.service';
+import { CollectionService } from '@core/services/collection.service';
 import { Collection, CollectionItem } from '@core/models/collection.model';
 import { ToastService } from '@core/services/toast.service';
 import { AudioService } from '@core/services/audio.service';
@@ -15,7 +15,6 @@ import { ErrorService } from '@core/services/error.service';
   selector: 'app-collection-tab',
   templateUrl: 'collection-tab.component.html',
   styleUrls: ['collection-tab.component.scss'],
-  providers: [CollectionService],
   imports: [IonContent, TitleSignComponent, CollectionCardComponent, CollectionItemModalComponent],
 })
 export class CollectionTabComponent implements ViewWillEnter {

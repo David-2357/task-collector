@@ -3,8 +3,9 @@ import { IonButton, IonModal } from '@ionic/angular/standalone';
 import { BoardComponent } from '@shared/components/board/board.component';
 import { CollectionItem } from '@core/models/collection.model';
 import { rarityBackgroundColors, rarityNames, rarityTextColors } from '@core/consts/rarity.const';
-import { CollectionService } from '@features/collection-tab/services/collection.service';
+import { CollectionService } from '@core/services/collection.service';
 import { ToastService } from '@core/services/toast.service';
+import { safeDismissModal } from '@core/utils/ionic-modal.util';
 
 @Component({
   selector: 'app-collection-item-modal',
@@ -58,7 +59,7 @@ export class CollectionItemModalComponent {
 
       await this.toast.info(`${this.item.name} devuelto al inventario`);
 
-      this.isOpen = false;
+      await safeDismissModal(this.modal, { onFallback: () => this.dismissed.emit() });
     } catch (e) {
       console.error('Error returning item:', e);
       await this.toast.error('Error al devolver el objeto al inventario');

@@ -2,6 +2,7 @@ import { Component, EventEmitter, Input, Output, ViewChild } from '@angular/core
 import { IonModal } from '@ionic/angular/standalone';
 import { BoardComponent } from '@shared/components/board/board.component';
 import { ButtonComponent } from '@shared/components/button/button.component';
+import { safeDismissModal } from '@core/utils/ionic-modal.util';
 
 /**
  * Componente DUMB — Modal de confirmación genérico.
@@ -68,6 +69,6 @@ export class ConfirmModalComponent {
 
   /** Cierra el modal programáticamente. */
   close() {
-    this.modal.dismiss();
+    void safeDismissModal(this.modal, { onFallback: () => this.closed.emit() });
   }
 }
