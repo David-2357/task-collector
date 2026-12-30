@@ -1,7 +1,34 @@
 import { inject, Injectable } from '@angular/core';
+import { SQLiteDBConnection } from '@capacitor-community/sqlite';
 import { DatabaseService } from '@core/services/database.service';
-import { Collection, CollectionItem } from '@core/models/collection.model';
+import { Collection, CollectionItem, EligibleCollection } from '@core/models/collection.model';
 import { Rarity } from '@core/models/item.model';
+
+const COLLECTION_ITEMS_SELECT_SQL = `
+  SELECT
+    ci.collection_id,
+    ci.is_shiny AS slot_is_shiny,
+    i.id, i.name, i.description, i.rarity, i.image_name, i.sell_price,
+    pci.deposited_is_shiny,
+    EXISTS(
+      SELECT 1 FROM inventory inv
+      WHERE inv.item_id = ci.item_id
+        AND inv.quantity > 0
+        AND inv.is_shiny = 0
+    ) AS owned_normal,
+    EXISTS(
+      SELECT 1 FROM inventory inv
+      WHERE inv.item_id = ci.item_id
+        AND inv.quantity > 0
+        AND inv.is_shiny = 1
+    ) AS owned_shiny
+  FROM collection_item ci
+  JOIN item i ON ci.item_id = i.id
+  LEFT JOIN player_collection_item pci
+    ON pci.collection_id = ci.collection_id
+    AND pci.item_id = ci.item_id
+    AND pci.slot_is_shiny = ci.is_shiny
+`;
 
 @Injectable({
   providedIn: 'root',
@@ -9,146 +36,50 @@ import { Rarity } from '@core/models/item.model';
 export class CollectionRepository {
   private databaseService = inject(DatabaseService);
 
+  /**
+   * Obtiene todas las colecciones junto con sus ítems enriquecidos con el estado del jugador.
+   *
+   * Flujo SQL → Modelo TS:
+   * 1. Consulta las filas de `collection` (`queryCollections`).
+   * 2. Consulta todos los slots de `collection_item` unidos a `item`, `player_collection_item`
+   *    e indicadores de propiedad en `inventory` (`queryCollectionItems`).
+   * 3. Agrupa y mapea los ítems por `collection_id` (`groupItemsByCollectionId`).
+   * 4. Combina cada colección con su lista de `CollectionItem` (`formatDBRowToCollection`).
+   */
   async getAllCollections(): Promise<Collection[]> {
     return await this.databaseService.withConn(async (conn) => {
-      // 1. Obtenemos todas las colecciones
-      const collRes = await conn.query('SELECT * FROM collection');
-      const collectionsRaw = collRes.values || [];
+      const collectionsRaw = await this.queryCollections(conn);
+      const allItemsRaw = await this.queryCollectionItems(conn);
+      const itemsByCollection = this.groupItemsByCollectionId(allItemsRaw);
 
-      // 2. Obtenemos todos los ítems de las colecciones unidos (JOIN) con la tabla item
-      //    y hacemos un LEFT JOIN con player_collection_item para saber cuáles ya ha puesto el jugador
-      //    Añadimos EXISTS para saber si posee objetos normales o shinys válidos.
-      const itemsRes = await conn.query(`
-        SELECT
-          ci.collection_id,
-          ci.is_shiny AS slot_is_shiny,
-          i.id, i.name, i.description, i.rarity, i.image_name, i.sell_price,
-          pci.deposited_is_shiny,
-          EXISTS(
-            SELECT 1 FROM inventory inv 
-            WHERE inv.item_id = ci.item_id 
-              AND inv.quantity > 0 
-              AND inv.is_shiny = 0
-          ) AS owned_normal,
-          EXISTS(
-            SELECT 1 FROM inventory inv 
-            WHERE inv.item_id = ci.item_id 
-              AND inv.quantity > 0 
-              AND inv.is_shiny = 1
-          ) AS owned_shiny
-        FROM collection_item ci
-        JOIN item i ON ci.item_id = i.id
-        LEFT JOIN player_collection_item pci
-          ON pci.collection_id = ci.collection_id
-          AND pci.item_id = ci.item_id
-          AND pci.slot_is_shiny = ci.is_shiny
-      `);
-      const allItemsRaw = itemsRes.values || [];
-
-      // 3. Agrupamos los ítems por collection_id
-      const itemsByCollection = new Map<number, CollectionItem[]>();
-      for (const row of allItemsRaw) {
-        if (!itemsByCollection.has(row.collection_id)) {
-          itemsByCollection.set(row.collection_id, []);
-        }
-
-        const itemObj = this.formatDBRowToCollectionItem(row);
-
-        if (row.deposited_is_shiny !== null && row.deposited_is_shiny !== undefined) {
-          itemObj.deposited = {
-            isShiny: row.deposited_is_shiny === 1,
-          };
-        }
-
-        itemObj.ownedNormal = row.owned_normal === 1;
-        itemObj.ownedShiny = row.owned_shiny === 1;
-
-        // Comprobamos si el jugador tiene un objeto elegible para ESTE slot
-        if (!itemObj.deposited) {
-          if (itemObj.isShiny) {
-            itemObj.ownedEligible = itemObj.ownedShiny;
-          } else {
-            itemObj.ownedEligible = itemObj.ownedNormal || itemObj.ownedShiny;
-          }
-        }
-
-        itemsByCollection.get(row.collection_id)!.push(itemObj);
-      }
-
-      // 4. Mapeamos los resultados de bases de datos a nuestro modelo Collection TypeScript
-      return collectionsRaw.map((c: any) =>
-        this.formatDBRowToCollection(c, itemsByCollection.get(c.id) || []),
+      return collectionsRaw.map((row) =>
+        this.formatDBRowToCollection(row, itemsByCollection.get(row.id) || []),
       );
     });
   }
 
+  /**
+   * Obtiene una colección por su ID con todos sus ítems enriquecidos.
+   *
+   * Flujo SQL → Modelo TS:
+   * 1. Consulta la colección por ID; devuelve `null` si no existe.
+   * 2. Consulta sus slots mediante `queryCollectionItems(conn, collectionId)`.
+   * 3. Mapea cada fila con `mapRowToCollectionItem` y construye el modelo `Collection`.
+   */
   async getCollectionById(collectionId: number): Promise<Collection | null> {
     return await this.databaseService.withConn(async (conn) => {
-      // 1. Obtenemos la colección
       const collRes = await conn.query('SELECT * FROM collection WHERE id = ?', [collectionId]);
-      if (!collRes.values || collRes.values.length === 0) return null;
-      const c = collRes.values[0];
+      const collectionRow = collRes.values?.[0];
+      if (!collectionRow) return null;
 
-      // 2. Obtenemos los ítems de esta colección
-      const itemsRes = await conn.query(
-        `
-        SELECT
-          ci.collection_id,
-          ci.is_shiny AS slot_is_shiny,
-          i.id, i.name, i.description, i.rarity, i.image_name, i.sell_price,
-          pci.deposited_is_shiny,
-          EXISTS(
-            SELECT 1 FROM inventory inv 
-            WHERE inv.item_id = ci.item_id 
-              AND inv.quantity > 0 
-              AND inv.is_shiny = 0
-          ) AS owned_normal,
-          EXISTS(
-            SELECT 1 FROM inventory inv 
-            WHERE inv.item_id = ci.item_id 
-              AND inv.quantity > 0 
-              AND inv.is_shiny = 1
-          ) AS owned_shiny
-        FROM collection_item ci
-        JOIN item i ON ci.item_id = i.id
-        LEFT JOIN player_collection_item pci
-          ON pci.collection_id = ci.collection_id
-          AND pci.item_id = ci.item_id
-          AND pci.slot_is_shiny = ci.is_shiny
-        WHERE ci.collection_id = ?
-      `,
-        [collectionId],
-      );
-      const itemsRaw = itemsRes.values || [];
+      const itemsRaw = await this.queryCollectionItems(conn, collectionId);
+      const items = itemsRaw.map((row) => this.mapRowToCollectionItem(row));
 
-      const items: CollectionItem[] = itemsRaw.map((row) => {
-        const itemObj = this.formatDBRowToCollectionItem(row);
-
-        if (row.deposited_is_shiny !== null && row.deposited_is_shiny !== undefined) {
-          itemObj.deposited = {
-            isShiny: row.deposited_is_shiny === 1,
-          };
-        }
-
-        itemObj.ownedNormal = row.owned_normal === 1;
-        itemObj.ownedShiny = row.owned_shiny === 1;
-
-        if (!itemObj.deposited) {
-          if (itemObj.isShiny) {
-            itemObj.ownedEligible = itemObj.ownedShiny;
-          } else {
-            itemObj.ownedEligible = itemObj.ownedNormal || itemObj.ownedShiny;
-          }
-        }
-
-        return itemObj;
-      });
-
-      return this.formatDBRowToCollection(c, items);
+      return this.formatDBRowToCollection(collectionRow, items);
     });
   }
 
-  // Obtiene los IDs de las colecciones que el jugador ya ha comprado
+  /** Obtiene los IDs de las colecciones que el jugador ya ha comprado. */
   async getPlayerCollections(): Promise<number[]> {
     return await this.databaseService.withConn(async (conn) => {
       const res = await conn.query('SELECT collection_id FROM player_collection');
@@ -156,7 +87,7 @@ export class CollectionRepository {
     });
   }
 
-  // Registra la compra de una colección por parte del jugador
+  /** Registra la compra de una colección por parte del jugador. */
   async purchaseCollection(collectionId: number): Promise<void> {
     await this.databaseService.withConn(async (conn) => {
       await conn.run('INSERT INTO player_collection (collection_id, purchased_at) VALUES (?, ?)', [
@@ -166,13 +97,15 @@ export class CollectionRepository {
     });
   }
 
-  // Devuelve las colecciones (propias) donde el item puede ser depositado:
-  // - Si el slot requiere shiny (ci.is_shiny = 1), el item DEBE ser shiny (isShiny = 1).
-  // - Si el slot NO requiere shiny (ci.is_shiny = 0), el item PUEDE ser normal o shiny.
+  /**
+   * Devuelve las colecciones propias donde el ítem puede ser depositado:
+   * - Si el slot requiere shiny (`ci.is_shiny = 1`), el ítem DEBE ser shiny.
+   * - Si el slot NO requiere shiny (`ci.is_shiny = 0`), el ítem PUEDE ser normal o shiny.
+   */
   async getEligibleCollectionsForItem(
     itemId: number,
     isShiny: boolean,
-  ): Promise<{ id: number; name: string; badgeImageName: string; slotIsShiny: boolean }[]> {
+  ): Promise<EligibleCollection[]> {
     return await this.databaseService.withConn(async (conn) => {
       const isShinyInt = isShiny ? 1 : 0;
       const res = await conn.query(
@@ -180,7 +113,7 @@ export class CollectionRepository {
          FROM collection c
          JOIN player_collection pc ON pc.collection_id = c.id
          JOIN collection_item ci ON ci.collection_id = c.id
-           AND ci.item_id = ? 
+           AND ci.item_id = ?
            AND (ci.is_shiny = ? OR ? = 1)
          LEFT JOIN player_collection_item pci
            ON pci.collection_id = c.id
@@ -198,7 +131,7 @@ export class CollectionRepository {
     });
   }
 
-  // Permite añadir un objeto a la colección (quitándolo del inventario)
+  /** Añade un objeto a la colección y descuenta una unidad del inventario de forma atómica. */
   async addPlayerCollectionItem(
     collectionId: number,
     itemId: number,
@@ -227,7 +160,7 @@ export class CollectionRepository {
     });
   }
 
-  // Permite quitar un objeto de la colección (devolviéndolo al inventario)
+  /** Quita un objeto de la colección y lo devuelve al inventario de forma atómica. */
   async removePlayerCollectionItem(
     collectionId: number,
     itemId: number,
@@ -235,7 +168,7 @@ export class CollectionRepository {
     depositedIsShiny: boolean,
   ): Promise<void> {
     await this.databaseService.withConn(async (conn) => {
-      // Como SQLite en versiones antiguas puede no tener UPSERT, comprobamos primero si existe la row
+      // Comprobamos primero si existe la fila para compatibilidad con versiones antiguas de SQLite
       const existing = await conn.query(
         'SELECT quantity FROM inventory WHERE item_id = ? AND is_shiny = ?',
         [itemId, depositedIsShiny ? 1 : 0],
@@ -266,29 +199,8 @@ export class CollectionRepository {
     });
   }
 
-  private formatDBRowToCollectionItem(row: any): CollectionItem {
-    return {
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      rarity: row.rarity as Rarity,
-      imageName: row.image_name,
-      sellPrice: row.sell_price,
-      isShiny: row.slot_is_shiny === 1,
-    };
-  }
-
-  private formatDBRowToCollection(row: any, items: CollectionItem[]): Collection {
-    return {
-      id: row.id,
-      name: row.name,
-      price: row.price,
-      badgeImageName: row.badge_image_name,
-      items: items,
-    };
-  }
-
-  async buyCollectionUsingGems(collectionId: number, price: number) {
+  /** Compra una colección descontando el coste en gemas de `player_state` de forma atómica. */
+  async buyCollectionUsingGems(collectionId: number, price: number): Promise<void> {
     await this.databaseService.withConn(async (conn) => {
       const checkRes = await conn.query('SELECT coins FROM player_state WHERE id = 1');
       const coins = checkRes.values?.[0]?.coins ?? 0;
@@ -312,11 +224,12 @@ export class CollectionRepository {
     });
   }
 
+  /** Devuelve `true` si todos los slots de la colección han sido depositados. */
   async isCollectionCompleted(collectionId: number): Promise<boolean> {
     return await this.databaseService.withConn(async (conn) => {
       const res = await conn.query(
         `
-        SELECT 
+        SELECT
           (SELECT COUNT(*) FROM collection_item WHERE collection_id = ?) as total,
           (SELECT COUNT(*) FROM player_collection_item WHERE collection_id = ?) as deposited
       `,
@@ -327,5 +240,73 @@ export class CollectionRepository {
       if (!row) return false;
       return row.total > 0 && row.total === row.deposited;
     });
+  }
+
+  // =========================================================================
+  // HELPERS PRIVADOS DE CONSULTA Y MAPEO (SQL → MODELO TS)
+  // =========================================================================
+
+  private async queryCollections(conn: SQLiteDBConnection): Promise<any[]> {
+    const res = await conn.query('SELECT * FROM collection');
+    return res.values || [];
+  }
+
+  private async queryCollectionItems(
+    conn: SQLiteDBConnection,
+    collectionId?: number,
+  ): Promise<any[]> {
+    if (collectionId !== undefined) {
+      const res = await conn.query(`${COLLECTION_ITEMS_SELECT_SQL} WHERE ci.collection_id = ?`, [
+        collectionId,
+      ]);
+      return res.values || [];
+    }
+
+    const res = await conn.query(COLLECTION_ITEMS_SELECT_SQL);
+    return res.values || [];
+  }
+
+  private groupItemsByCollectionId(rows: any[]): Map<number, CollectionItem[]> {
+    const itemsByCollection = new Map<number, CollectionItem[]>();
+
+    for (const row of rows) {
+      const list = itemsByCollection.get(row.collection_id) ?? [];
+      list.push(this.mapRowToCollectionItem(row));
+      itemsByCollection.set(row.collection_id, list);
+    }
+
+    return itemsByCollection;
+  }
+
+  private mapRowToCollectionItem(row: any): CollectionItem {
+    const item: CollectionItem = {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      rarity: row.rarity as Rarity,
+      imageName: row.image_name,
+      sellPrice: row.sell_price,
+      isShiny: row.slot_is_shiny === 1,
+      ownedNormal: row.owned_normal === 1,
+      ownedShiny: row.owned_shiny === 1,
+    };
+
+    if (row.deposited_is_shiny !== null && row.deposited_is_shiny !== undefined) {
+      item.deposited = { isShiny: row.deposited_is_shiny === 1 };
+    } else {
+      item.ownedEligible = item.isShiny ? item.ownedShiny : item.ownedNormal || item.ownedShiny;
+    }
+
+    return item;
+  }
+
+  private formatDBRowToCollection(row: any, items: CollectionItem[]): Collection {
+    return {
+      id: row.id,
+      name: row.name,
+      price: row.price,
+      badgeImageName: row.badge_image_name,
+      items,
+    };
   }
 }

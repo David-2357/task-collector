@@ -40,3 +40,17 @@ export interface TaskHistory extends Task {
   completionDate: number; // timestamp
   daysLate: number;
 }
+
+/** Datos mínimos de definición de una tarea usados en el motor de recurrencia. */
+export interface TaskDefinition {
+  id: number;
+  frequency: number;
+  interval: number;
+  anchorDate?: number;
+}
+
+/** Payload de entrada para crear o actualizar una tarea en `TaskRepository`. */
+export type TaskWriteInput = Omit<Task, 'id'> & {
+  dueDate?: string;
+  weekdays?: number[];
+};

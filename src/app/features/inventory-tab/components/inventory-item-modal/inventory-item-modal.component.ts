@@ -11,21 +11,16 @@ import {
 import { IonModal, IonSpinner } from '@ionic/angular/standalone';
 import { BoardComponent } from '@shared/components/board/board.component';
 import { ItemInventory } from '@core/models/item.model';
+import { EligibleCollection } from '@core/models/collection.model';
 import { rarityBackgroundColors, rarityNames, rarityTextColors } from '@core/consts/rarity.const';
 import { getShinyPrice } from '@core/utils/shiny.util';
-import { CollectionService } from '@features/inventory-tab/services/collection.service';
+import { CollectionService } from '@core/services/collection.service';
 import { ButtonComponent } from '@shared/components/button/button.component';
-import { ItemService } from '@features/inventory-tab/services/item.service';
+import { ItemService } from '@core/services/item.service';
 import { ToastService } from '@core/services/toast.service';
 import { AudioService } from '@core/services/audio.service';
 import { AsyncActionGuard } from '@core/utils/async-action-guard.util';
-
-interface EligibleCollection {
-  id: number;
-  name: string;
-  badgeImageName: string;
-  slotIsShiny: boolean;
-}
+import { safeDismissModal } from '@core/utils/ionic-modal.util';
 
 type ModalStep = 'detail' | 'collections';
 
@@ -132,7 +127,7 @@ export class InventoryItemModalComponent implements OnChanges {
             console.warn('removeNow emit failed', err);
           }
           // Close the modal using IonModal.dismiss() so Ionic runs the native animation.
-          await this.safeDismissModal();
+          await safeDismissModal(this.modal, { onFallback: () => this.dismissed.emit() });
         } else {
           await this.openCollectionStep();
         }
@@ -159,33 +154,11 @@ export class InventoryItemModalComponent implements OnChanges {
             console.warn('removeNow emit failed', err);
           }
           // Close modal so parent can clean up the shelf; let didDismiss -> onDismiss emit the event.
-          await this.safeDismissModal();
+          await safeDismissModal(this.modal, { onFallback: () => this.dismissed.emit() });
         }
       } catch (error: any) {
         await this.toast.error('Error al vender el objeto');
       }
     });
-  }
-
-  // Helper: dismiss modal via IonModal.dismiss(); if unavailable, emit dismissed after a small timeout
-  private async safeDismissModal() {
-    try {
-      if (this.modal && typeof (this.modal as any).dismiss === 'function') {
-        await (this.modal as any).dismiss();
-        return;
-      }
-    } catch (e) {
-      console.warn('safeDismissModal: modal.dismiss() failed', e);
-    }
-
-    // Fallback: emit dismissed after a short delay so parent can clean up,
-    // but avoid emitting immediately to reduce the chance of UI flicker.
-    setTimeout(() => {
-      try {
-        this.dismissed.emit();
-      } catch (err) {
-        console.error('safeDismissModal fallback emit failed', err);
-      }
-    }, 50);
   }
 }

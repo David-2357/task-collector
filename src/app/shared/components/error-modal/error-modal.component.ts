@@ -3,6 +3,7 @@ import { IonIcon, IonModal } from '@ionic/angular/standalone';
 import { BoardComponent } from '@shared/components/board/board.component';
 import { ButtonComponent } from '@shared/components/button/button.component';
 import { AppError } from '@core/types/error.types';
+import { safeDismissModal } from '@core/utils/ionic-modal.util';
 
 /**
  * Componente DUMB — Modal de error genérico.
@@ -72,7 +73,7 @@ export class ErrorModalComponent {
 
   /** Cierra el modal programáticamente. */
   close() {
-    this.modal.dismiss();
+    void safeDismissModal(this.modal, { onFallback: () => this.closed.emit() });
   }
 
   /** Mensaje resuelto a mostrar; prioriza `error.message` sobre el `message` heredado. */

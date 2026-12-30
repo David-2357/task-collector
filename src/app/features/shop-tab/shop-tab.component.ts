@@ -11,13 +11,13 @@ import { ToastService } from '@core/services/toast.service';
 import { AudioService } from '@core/services/audio.service';
 import { LoadingService } from '@core/services/loading.service';
 import { ErrorService } from '@core/services/error.service';
-import { ItemService } from '@features/inventory-tab/services/item.service';
+import { ItemService } from '@core/services/item.service';
 
 @Component({
   selector: 'app-shop-tab',
   templateUrl: 'shop-tab.component.html',
   styleUrls: ['shop-tab.component.scss'],
-  providers: [ShopService, ItemService],
+  providers: [ShopService],
   imports: [
     IonContent,
     TitleSignComponent,

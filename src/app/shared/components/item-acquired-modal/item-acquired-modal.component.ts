@@ -14,6 +14,7 @@ import { ButtonComponent } from '@shared/components/button/button.component';
 import { ItemInventory } from '@core/models/item.model';
 import { rarityBackgroundColors, rarityNames, rarityTextColors } from '@core/consts/rarity.const';
 import { blockBodyScroll, unblockBodyScroll } from '@core/utils/modal-scroll.util';
+import { safeDismissModal } from '@core/utils/ionic-modal.util';
 
 /**
  * Componente DUMB — Modal de notificación de item obtenido.
@@ -94,11 +95,7 @@ export class ItemAcquiredModalComponent implements OnChanges, OnDestroy {
 
   /** Cierra el modal programáticamente y emite el evento `acknowledged`. */
   close() {
-    try {
-      this.modal.dismiss();
-    } catch (e) {
-      // Ignorar si el modal ya estaba cerrado
-    }
+    void safeDismissModal(this.modal, { onFallback: () => this.closed.emit() });
     this.acknowledged.emit();
   }
 

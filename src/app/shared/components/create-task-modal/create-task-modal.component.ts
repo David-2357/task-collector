@@ -1,4 +1,15 @@
-import { Component, OnInit, computed, effect, inject, input, output, signal, ViewChild, OnDestroy } from '@angular/core';
+import {
+  Component,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  ViewChild,
+  OnDestroy,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { IonModal } from '@ionic/angular/standalone';
@@ -13,10 +24,10 @@ import { EditTaskService } from '@core/services/edit-task.service';
 import { ToastService } from '@core/services/toast.service';
 import { notInPast, notTooFarInFuture } from '@core/utils/date-validators.util';
 import { blockBodyScroll, unblockBodyScroll } from '@core/utils/modal-scroll.util';
+import { safeDismissModal } from '@core/utils/ionic-modal.util';
 
 /** Número máximo de años en el futuro permitido para la fecha límite. */
 const MAX_YEARS_IN_FUTURE = 100;
-
 
 /**
  * Componente SMART — Modal para crear o editar una tarea.
@@ -286,7 +297,7 @@ export class CreateTaskModalComponent implements OnInit, OnDestroy {
 
   /** Cierra el modal programáticamente. */
   close() {
-    this.modal.dismiss();
+    void safeDismissModal(this.modal, { onFallback: () => this.closed.emit() });
   }
 
   async onSubmit(): Promise<void> {
@@ -508,5 +519,4 @@ export class CreateTaskModalComponent implements OnInit, OnDestroy {
     const dd = String(d.getDate()).padStart(2, '0');
     return `${yyyy}-${mm}-${dd}`;
   }
-
 }

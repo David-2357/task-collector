@@ -15,3 +15,10 @@ export interface Collection {
   badgeImageName: string;
   items: CollectionItem[];
 }
+
+export interface EligibleCollection {
+  id: number;
+  name: string;
+  badgeImageName: string;
+  slotIsShiny: boolean;
+}
