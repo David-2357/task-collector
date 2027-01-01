@@ -15,6 +15,16 @@ export class DatabaseService {
   private readonly dbName = 'task-collector';
   private readonly dbVersion = 8;
   private readonly isWeb = Capacitor.getPlatform() === 'web';
+  private readonly requiredTables = [
+    'player_state',
+    'category',
+    'item',
+    'collection',
+    'collection_item',
+    'task',
+    'task_active',
+  ];
+  private readonly requiredSeedTables = ['player_state', 'category', 'item', 'collection'];
 
   private opening?: Promise<void>;
   private initPromise?: Promise<void>;
@@ -110,6 +120,7 @@ export class DatabaseService {
       await this.open();
       await this.ensureMeta();
       await this.applyMigrations();
+      await this.verifyAndRecoverDatabaseIntegrity();
       if (this.isWeb) this.wrapForAutoPersist();
       console.log('Database initialized');
     })();
@@ -276,6 +287,74 @@ export class DatabaseService {
 
       await conn.execute(stmt + ';');
     }
+  }
+
+  /**
+   * Comprueba que el esquema y los datos semilla esenciales existan tras las migraciones.
+   * Si la BD quedó en un estado corrupto o vacío tras una desinstalación/reinstalación
+   * (p. ej. caché/backup parcial de Android donde `schema_migrations` figura aplicada pero
+   * faltan tablas o filas semilla), reinicia el esquema y vuelve a aplicar todas las migraciones.
+   */
+  private async verifyAndRecoverDatabaseIntegrity(): Promise<void> {
+    const isHealthy = await this.isDatabaseHealthy();
+    if (isHealthy) return;
+
+    console.warn(
+      '[DB] Integrity check failed (missing schema or empty seed tables). Resetting and re-running migrations...',
+    );
+    await this.resetDatabaseTables();
+    await this.ensureMeta();
+    await this.applyMigrations();
+    if (this.isWeb) await this.saveWebStore();
+  }
+
+  private async isDatabaseHealthy(): Promise<boolean> {
+    const conn = this.getConn();
+
+    try {
+      const tablesRes = await conn.query(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';`,
+      );
+      const existingTables = new Set((tablesRes.values ?? []).map((r: any) => String(r.name)));
+
+      for (const table of this.requiredTables) {
+        if (!existingTables.has(table)) {
+          return false;
+        }
+      }
+
+      for (const table of this.requiredSeedTables) {
+        const countRes = await conn.query(`SELECT COUNT(*) AS count FROM ${table};`);
+        const count = Number(countRes.values?.[0]?.count ?? 0);
+        if (count <= 0) {
+          return false;
+        }
+      }
+
+      return true;
+    } catch (error) {
+      console.warn('[DB] Error during integrity check:', error);
+      return false;
+    }
+  }
+
+  private async resetDatabaseTables(): Promise<void> {
+    const conn = this.getConn();
+
+    await this.withLock(async () => {
+      await conn.execute('PRAGMA foreign_keys = OFF;');
+      try {
+        const tablesRes = await conn.query(
+          `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%';`,
+        );
+        for (const row of tablesRes.values ?? []) {
+          const tableName = String((row as any).name).replace(/"/g, '""');
+          await conn.execute(`DROP TABLE IF EXISTS "${tableName}";`);
+        }
+      } finally {
+        await conn.execute('PRAGMA foreign_keys = ON;');
+      }
+    });
   }
   //endregion
 

@@ -2,6 +2,11 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { Collection } from '@core/models/collection.model';
 import { ButtonComponent } from '@shared/components/button/button.component';
 
+export interface InventoryVariantCount {
+  normal: number;
+  shiny: number;
+}
+
 @Component({
   selector: 'app-shop-card',
   templateUrl: './shop-card.component.html',
@@ -11,7 +16,7 @@ import { ButtonComponent } from '@shared/components/button/button.component';
 export class ShopCardComponent {
   @Input({ required: true }) collection!: Collection;
   @Input({ required: true }) playerCoins!: number;
-  @Input() inventoryCounts: Record<number, number> = {};
+  @Input() inventoryCounts: Record<number, InventoryVariantCount> = {};
 
   @Output() buyClicked = new EventEmitter<Collection>();
 
@@ -23,8 +28,10 @@ export class ShopCardComponent {
     this.buyClicked.emit(this.collection);
   }
 
-  getItemCount(itemId: number): number {
-    return this.inventoryCounts[itemId] ?? 0;
+  getItemCount(itemId: number, isShiny: boolean): number {
+    const counts = this.inventoryCounts[itemId];
+    if (!counts) return 0;
+    return isShiny ? counts.shiny : counts.normal;
   }
 
   private readonly __getItemCountRef = this.getItemCount;

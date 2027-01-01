@@ -16,8 +16,9 @@ ion-modal::part(content) {
   color: var(--ion-color-dark);
 
   .item-image-container {
-    width: 100%;
-    height: 100px;
+    width: 64px;
+    height: 64px;
+    margin: 18px auto;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -25,8 +26,6 @@ ion-modal::part(content) {
     img {
       width: 100%;
       height: 100%;
-      max-width: 64px;
-      max-height: 64px;
       object-fit: contain;
     }
   }

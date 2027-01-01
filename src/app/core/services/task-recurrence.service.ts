@@ -78,7 +78,12 @@ export class TaskRecurrenceService {
     const lastCompleted = await this.taskRepository.getLastCompletedDueDate(taskId);
     const weekdays = await this.taskRepository.getTaskWeekdays(taskId);
 
-    let d = new Date(getStartOfDayMs(afterDateMs) + DAY_MS);
+    // Respetamos la fecha programada de la instancia completada/saltada (afterDateMs)
+    // para que las tareas futuras no se reprogramen respecto a "hoy" sino desde su ciclo original.
+    const referenceDueDateMs =
+      lastCompleted !== null ? Math.max(lastCompleted, afterDateMs) : afterDateMs;
+
+    let d = new Date(getStartOfDayMs(referenceDueDateMs) + DAY_MS);
     const startRangeMs = d.getTime();
     const endRangeMs = startRangeMs + 365 * DAY_MS;
 
@@ -99,7 +104,7 @@ export class TaskRecurrenceService {
 
       const shouldCreate = this.evaluateTaskForToday(
         task,
-        lastCompleted,
+        referenceDueDateMs,
         weekdays,
         todayWeekday,
         dMs,

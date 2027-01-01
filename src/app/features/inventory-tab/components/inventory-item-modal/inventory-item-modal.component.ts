@@ -52,11 +52,21 @@ export class InventoryItemModalComponent implements OnChanges {
   readonly collectionsGuard = new AsyncActionGuard();
 
   ngOnChanges(changes: SimpleChanges) {
-    if (changes['isOpen'] && !this.isOpen) {
-      // Reset al cerrar
-      this.step = 'detail';
-      this.eligibleCollections = [];
+    if (changes['isOpen']) {
+      if (!this.isOpen) {
+        // Reset al cerrar
+        this.step = 'detail';
+        this.eligibleCollections = [];
+      } else if (this.item) {
+        void this.loadEligibleCollections();
+      }
+    } else if (changes['item'] && this.isOpen && this.item) {
+      void this.loadEligibleCollections();
     }
+  }
+
+  get canAddToCollection(): boolean {
+    return !this.collectionsGuard.isBusy && this.eligibleCollections.length > 0;
   }
 
   onDismiss() {
@@ -84,9 +94,12 @@ export class InventoryItemModalComponent implements OnChanges {
     return this.item.isShiny ? getShinyPrice(this.item.sellPrice) : this.item.sellPrice;
   }
 
-  async openCollectionStep() {
-    this.step = 'collections';
-    this.eligibleCollections = [];
+  private async loadEligibleCollections(): Promise<void> {
+    if (!this.item) {
+      this.eligibleCollections = [];
+      return;
+    }
+
     await this.collectionsGuard.run(async () => {
       try {
         this.eligibleCollections = await this.collectionService.getEligibleCollectionsForItem(
@@ -94,9 +107,16 @@ export class InventoryItemModalComponent implements OnChanges {
           this.item.isShiny,
         );
       } catch (e) {
+        this.eligibleCollections = [];
         await this.toast.error('Error cargando colecciones elegibles');
       }
     });
+  }
+
+  async openCollectionStep() {
+    this.step = 'collections';
+    this.eligibleCollections = [];
+    await this.loadEligibleCollections();
   }
 
   async depositInto(col: EligibleCollection) {

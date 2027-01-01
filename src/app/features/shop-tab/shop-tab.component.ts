@@ -5,7 +5,10 @@ import { PlayerStateService } from '@core/services/player-state.service';
 import { Collection } from '@core/models/collection.model';
 import { ShopBuyModalComponent } from './components/shop-buy-modal/shop-buy-modal.component';
 import { GemCounterComponent } from '@shared/components/gem-counter/gem-counter.component';
-import { ShopCardComponent } from './components/shop-card/shop-card.component';
+import {
+  InventoryVariantCount,
+  ShopCardComponent,
+} from './components/shop-card/shop-card.component';
 import { ShopService } from './services/shop.service';
 import { ToastService } from '@core/services/toast.service';
 import { AudioService } from '@core/services/audio.service';
@@ -40,8 +43,8 @@ export class ShopTabComponent implements ViewWillEnter {
   playerCoins: number = 0;
   isBuying: boolean = false;
 
-  // Mapa itemId -> cantidad
-  inventoryCounts: Record<number, number> = {};
+  // Mapa itemId -> cantidades separadas por variante (normal / shiny)
+  inventoryCounts: Record<number, InventoryVariantCount> = {};
 
   selectedCollection: Collection | null = null;
   isModalOpen: boolean = false;
@@ -65,10 +68,16 @@ export class ShopTabComponent implements ViewWillEnter {
         this.unownedCollections = collections;
         this.playerCoins = coins;
 
-        // Construir el mapa de cantidades
-        const map: Record<number, number> = {};
+        // Construir el mapa de cantidades separando ítems normales y shiny
+        const map: Record<number, InventoryVariantCount> = {};
         for (const it of inventory) {
-          map[it.id] = (map[it.id] ?? 0) + (it.quantity ?? 0);
+          const entry = map[it.id] ?? { normal: 0, shiny: 0 };
+          if (it.isShiny) {
+            entry.shiny += it.quantity ?? 0;
+          } else {
+            entry.normal += it.quantity ?? 0;
+          }
+          map[it.id] = entry;
         }
         this.inventoryCounts = map;
       }, 'Cargando tienda...');
