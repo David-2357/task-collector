@@ -2,7 +2,7 @@
   <h3 class="collection-name">{{ collection.name }}</h3>
 
   <div class="collection-grid">
-    @for (item of collection.items; track item.id) {
+    @for (item of collection.items; track item.id + '-' + item.isShiny) {
       <div
         class="grid-slot"
         [class.shiny]="item.isShiny"
@@ -10,8 +10,8 @@
       >
         <img [src]="itemImagePath(item.imageName)" [alt]="item.name" />
         <!-- Indicator: cantidad en inventario -->
-        @if (getItemCount(item.id) > 0) {
-          <span class="item-badge">{{ getItemCount(item.id) }}</span>
+        @if (getItemCount(item.id, item.isShiny) > 0) {
+          <span class="item-badge">{{ getItemCount(item.id, item.isShiny) }}</span>
         }
       </div>
     }

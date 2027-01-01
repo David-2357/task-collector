@@ -31,7 +31,12 @@
           <p class="item-quantity">Tienes {{ item.quantity }} en tu inventario</p>
 
           <div class="item-actions">
-            <app-button btnClass="use-button" type="primary" (handleClick)="openCollectionStep()">
+            <app-button
+              btnClass="use-button"
+              type="primary"
+              [disabled]="!canAddToCollection"
+              (handleClick)="openCollectionStep()"
+            >
               Añadir a colección
             </app-button>
             <app-button

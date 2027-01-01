@@ -207,21 +207,21 @@ export class TaskRepository {
   async getActiveTasksTodaySet(
     taskIds: number[],
     start: number,
-    end: number,
+    _end: number,
   ): Promise<Set<number>> {
     if (!taskIds || taskIds.length === 0) return new Set<number>();
 
     return await this.databaseService.withConn(async (conn) => {
       const placeholders = this.buildInPlaceholders(taskIds.length);
 
-      // Comprobación de solapamiento: si empezó antes del fin de hoy y termina después del inicio
-      // de hoy, la instancia sigue activa en pantalla y no debe duplicarse.
+      // Si la tarea ya tiene una instancia activa hoy o programada para el futuro
+      // (end_date >= inicio de hoy), el cron diario no debe crear otra duplicada.
       const res = await conn.query(
         `SELECT DISTINCT task_id
          FROM task_active
          WHERE task_id IN (${placeholders})
-           AND start_date <= ? AND end_date >= ?`,
-        [...taskIds, end, start],
+           AND end_date >= ?`,
+        [...taskIds, start],
       );
 
       return new Set((res.values ?? []).map((r: any) => Number(r.task_id)));

@@ -10,6 +10,7 @@ import { ToastService } from '@core/services/toast.service';
 import { AudioService } from '@core/services/audio.service';
 import { LoadingService } from '@core/services/loading.service';
 import { ErrorService } from '@core/services/error.service';
+import { AsyncActionGuard } from '@core/utils/async-action-guard.util';
 
 @Component({
   selector: 'app-collection-tab',
@@ -25,6 +26,7 @@ export class CollectionTabComponent implements ViewWillEnter {
   private audioService = inject(AudioService);
   private loadingService = inject(LoadingService);
   private errorService = inject(ErrorService);
+  private readonly depositGuard = new AsyncActionGuard();
 
   collections: Collection[] = [];
 
@@ -51,35 +53,6 @@ export class CollectionTabComponent implements ViewWillEnter {
     this.collections = await this.collectionService.getOwnedCollections();
   }
 
-  private async reloadCollection(collectionId: number) {
-    try {
-      const updated = await this.collectionService.getCollectionById(collectionId);
-      if (updated) {
-        const index = this.collections.findIndex((c) => c.id === collectionId);
-        if (index !== -1) {
-          this.collections[index] = updated;
-        }
-      }
-    } catch (error) {
-      this.errorService.handle(error, 'Error actualizando la colección');
-    }
-  }
-
-  // Actualiza SOLO la colección indicada en memoria sin mostrar el loading global.
-  private async updateCollectionInPlace(collectionId: number) {
-    try {
-      const updated = await this.collectionService.getCollectionById(collectionId);
-      if (!updated) return;
-      const index = this.collections.findIndex((c) => c.id === collectionId);
-      if (index !== -1) {
-        // Reemplazamos la colección en el array para que Angular detecte el cambio
-        this.collections[index] = updated;
-      }
-    } catch (error) {
-      this.errorService.handle(error, 'Error actualizando la colección');
-    }
-  }
-
   async onItemClicked(event: CollectionItemClickEvent) {
     switch (event.action) {
       case 'return':
@@ -102,30 +75,33 @@ export class CollectionTabComponent implements ViewWillEnter {
   }
 
   private async handleDepositAction(event: CollectionItemClickEvent) {
-    const { item, collectionId } = event;
-    const depositShiny = this.shouldDepositShiny(item);
+    await this.depositGuard.run(async () => {
+      const { item, collectionId } = event;
+      const depositShiny = this.shouldDepositShiny(item);
 
-    try {
-      await this.collectionService.depositItemToCollection(
-        collectionId,
-        item.id,
-        item.isShiny, // Si el hueco de la colección es shiny
-        depositShiny, // Lo que depositamos realmente
-      );
+      try {
+        await this.collectionService.depositItemToCollection(
+          collectionId,
+          item.id,
+          item.isShiny, // Si el hueco de la colección es shiny
+          depositShiny, // Lo que depositamos realmente
+        );
 
-      await this.audioService.playPutItemCollection();
-      await this.toast.success(`${item.name} añadido a la colección!`);
+        await this.audioService.playPutItemCollection();
+        await this.toast.success(`${item.name} añadido a la colección!`);
 
-      const isCompleted = await this.collectionService.checkCompletion(collectionId);
-      if (isCompleted) {
-        await this.audioService.playCompleteCollection();
+        const isCompleted = await this.collectionService.checkCompletion(collectionId);
+        if (isCompleted) {
+          await this.audioService.playCompleteCollection();
+        }
+
+        // Recargar todas las colecciones en memoria para actualizar el estado ownedEligible
+        // en el resto de colecciones que también comparten este ítem.
+        await this.loadCollections();
+      } catch (error) {
+        this.errorService.handle(error, 'Error al añadir el objeto a la colección');
       }
-
-      // Actualizar solo la colección modificada sin mostrar el loading global
-      await this.updateCollectionInPlace(collectionId);
-    } catch (error) {
-      this.errorService.handle(error, 'Error al añadir el objeto a la colección');
-    }
+    });
   }
 
   private shouldDepositShiny(item: any): boolean {
@@ -137,7 +113,11 @@ export class CollectionTabComponent implements ViewWillEnter {
 
   async onModalDismissed() {
     if (this.selectedCollectionId) {
-      await this.reloadCollection(this.selectedCollectionId);
+      try {
+        await this.loadCollections();
+      } catch (error) {
+        this.errorService.handle(error, 'Error actualizando las colecciones');
+      }
     }
     this.isModalOpen = false;
     this.selectedItem = null;
